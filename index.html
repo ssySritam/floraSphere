@@ -1,0 +1,865 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>FloraSphere — 3D Flowers Explorer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- External libs via CDN (single file, no local folders) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+    <link rel="preconnect" href="https://images.unsplash.com" />
+    <style>
+        :root {
+            --bg: #0b0f14;
+            --bg-soft: #11161d;
+            --text: #e6edf3;
+            --muted: #9fb0c0;
+            --accent: #ff5ead;
+            --accent-2: #6dd3ff;
+            --glass: rgba(255, 255, 255, 0.08);
+            --border: rgba(255, 255, 255, 0.12);
+            --shadow: 0 20px 60px rgba(0,0,0,0.45);
+            --radius-l: 18px;
+            --radius-m: 14px;
+            --radius-s: 10px;
+            --blur: 16px;
+            --grid-gap: clamp(16px, 2.5vw, 28px);
+            --card-depth: 900px;
+        }
+
+        [data-theme="blossom"] {
+            --bg: #081012;
+            --bg-soft: #0e171a;
+            --accent: #ff7597;
+            --accent-2: #9bf6ff;
+        }
+
+        [data-theme="meadow"] {
+            --bg: #0b120a;
+            --bg-soft: #101a0f;
+            --accent: #69db7c;
+            --accent-2: #ffd166;
+        }
+
+        [data-theme="midnight"] {
+            --bg: #0b0f14;
+            --bg-soft: #121722;
+            --accent: #7b78ff;
+            --accent-2: #ff8fab;
+        }
+
+        html, body {
+            height: 100%;
+            background: radial-gradient(1200px 600px at 70% -10%, #18202a 0%, var(--bg) 40%, var(--bg) 100%);
+            color: var(--text);
+            font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+            overflow-x: hidden;
+        }
+
+        /* Hero */
+        .hero {
+            position: relative;
+            min-height: 68vh;
+            display: grid;
+            place-items: center;
+            perspective: 1200px;
+            overflow: hidden;
+        }
+
+        .layers {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .layer {
+            position: absolute;
+            inset: -10%;
+            background: radial-gradient(800px 800px at 20% 20%, rgba(255,255,255,0.06), transparent 60%);
+            filter: blur(40px);
+            transform: translateZ(-300px);
+        }
+
+            .layer:nth-child(2) {
+                transform: translateZ(-500px) rotate(10deg);
+                background: radial-gradient(600px 600px at 80% 60%, rgba(255,0,120,0.08), transparent 70%);
+            }
+
+            .layer:nth-child(3) {
+                transform: translateZ(-700px) rotate(-14deg);
+                background: radial-gradient(900px 900px at 60% 20%, rgba(0,200,255,0.08), transparent 70%);
+            }
+
+        .hero-content {
+            position: relative;
+            max-width: 1100px;
+            padding: 28px;
+            border-radius: var(--radius-l);
+            background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+            backdrop-filter: blur(var(--blur));
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+            transform-style: preserve-3d;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: conic-gradient(from 180deg at 50% 50%, var(--accent), var(--accent-2), var(--accent));
+            box-shadow: 0 6px 20px rgba(255, 90, 150, 0.35);
+            transform: translateZ(40px);
+        }
+
+        h1 {
+            font-size: clamp(28px, 6vw, 54px);
+            margin: 0;
+            letter-spacing: -0.5px;
+            line-height: 1.05;
+            transform: translateZ(60px);
+        }
+
+        .sub {
+            color: var(--muted);
+            max-width: 70ch;
+            margin-top: 12px;
+            transform: translateZ(50px);
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            transform: translateZ(40px);
+        }
+
+        .btn {
+            padding: 10px 14px;
+            border-radius: var(--radius-s);
+            border: 1px solid var(--border);
+            background: linear-gradient(180deg, rgba(255,255,255,0.09), rgba(255,255,255,0.02));
+            color: var(--text);
+            cursor: pointer;
+            transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s;
+        }
+
+            .btn:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            }
+
+            .btn.accent {
+                background: linear-gradient(180deg, rgba(255,90,160,0.25), rgba(255,255,255,0.02));
+                border-color: rgba(255,90,160,0.35);
+            }
+
+        /* 3D Canvas container */
+        .canvas-wrap {
+            position: absolute;
+            right: 4%;
+            bottom: -18%;
+            width: clamp(260px, 32vw, 520px);
+            aspect-ratio: 1/1;
+            transform: translateZ(100px) rotateX(6deg) rotateY(-6deg);
+            border-radius: 24px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+            backdrop-filter: blur(10px);
+        }
+
+        /* Toolbar */
+        .toolbar {
+            position: sticky;
+            top: 0;
+            z-index: 30;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.45), rgba(0,0,0,0.2));
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .search {
+            flex: 1;
+            display: flex;
+            gap: 10px;
+        }
+
+        .input {
+            flex: 1;
+            padding: 10px 12px;
+            border-radius: var(--radius-s);
+            border: 1px solid var(--border);
+            background: rgba(255,255,255,0.05);
+            color: var(--text);
+            outline: none;
+        }
+
+        .tags {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .tag {
+            font-size: 12px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            cursor: pointer;
+            transition: all .2s;
+        }
+
+            .tag.active {
+                color: var(--text);
+                background: rgba(255,255,255,0.06);
+                border-color: rgba(255,255,255,0.25);
+            }
+
+        /* Grid */
+        .grid {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: var(--grid-gap);
+            padding: 26px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Cards */
+        .card {
+            position: relative;
+            border-radius: var(--radius-l);
+            overflow: hidden;
+            background: linear-gradient(180deg, var(--glass), rgba(255,255,255,0.02));
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+            transform-style: preserve-3d;
+            transition: transform .25s cubic-bezier(.2,.8,.2,1);
+        }
+
+            .card:hover {
+                transform: translateY(-6px) rotateX(2deg) rotateY(-2deg);
+            }
+
+        .card-media {
+            position: relative;
+            aspect-ratio: 4/3;
+            overflow: hidden;
+            transform: translateZ(60px);
+        }
+
+            .card-media img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                filter: saturate(1.2) contrast(1.05);
+                transform: scale(1.06);
+                transition: transform .6s cubic-bezier(.2,.8,.2,1), filter .6s;
+                will-change: transform;
+            }
+
+        .card:hover .card-media img {
+            transform: scale(1.12);
+            filter: saturate(1.3) contrast(1.1);
+        }
+
+        .card-overlay {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,0.55));
+            mix-blend-mode: multiply;
+        }
+
+        .card-content {
+            padding: 14px 16px 18px;
+            transform: translateZ(40px);
+        }
+
+        .title {
+            font-weight: 700;
+            letter-spacing: -0.2px;
+            font-size: 18px;
+        }
+
+        .meta {
+            color: var(--muted);
+            font-size: 13px;
+            margin-top: 4px;
+        }
+
+        .summary {
+            margin-top: 10px;
+            color: var(--text);
+            font-size: 14px;
+            line-height: 1.45;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .pill {
+            font-size: 12px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            background: rgba(255,255,255,0.05);
+        }
+
+        /* Info bar */
+        .infobar {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 16px;
+            padding: 18px 24px;
+            margin: 0 auto;
+            max-width: 1400px;
+            color: var(--muted);
+        }
+
+        .weather {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-m);
+            background: rgba(255,255,255,0.04);
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 20px var(--accent);
+        }
+
+        /* Footer */
+        .footer {
+            padding: 22px;
+            text-align: center;
+            color: var(--muted);
+            border-top: 1px solid var(--border);
+            background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+        }
+
+        /* Intro animations */
+        .reveal-up {
+            opacity: 0;
+            transform: translateY(16px);
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        /* Accessibility helpers */
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0,0,0,0);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        /* Scroll sentinel */
+        .sentinel {
+            width: 100%;
+            height: 60px;
+            display: grid;
+            place-items: center;
+            color: var(--muted);
+        }
+
+        /* Responsive tweaks */
+        @media (max-width: 900px) {
+            .canvas-wrap {
+                position: static;
+                margin-top: 18px;
+                width: 100%;
+            }
+
+            .hero-content {
+                text-align: center;
+            }
+
+            .controls {
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body data-theme="midnight">
+    <section class="hero" id="hero">
+        <div class="layers">
+            <div class="layer"></div>
+            <div class="layer"></div>
+            <div class="layer"></div>
+        </div>
+
+        <div class="hero-content">
+            <div class="brand">
+                <div class="logo" aria-hidden="true"></div>
+                <div>
+                    <h1 class="reveal-up">FloraSphere</h1>
+                    <p class="sub reveal-up">Dive into a living gallery of flowers with 3D vibes, silky animations, and real-time info from the web.</p>
+                </div>
+            </div>
+
+            <div class="controls reveal-up">
+                <button class="btn accent" id="themeToggle">Switch theme</button>
+                <button class="btn" id="depthToggle">Toggle 3D depth</button>
+                <button class="btn" id="shuffle">Shuffle flowers</button>
+                <button class="btn" id="scrollToGrid">Explore grid</button>
+            </div>
+
+            <div class="canvas-wrap reveal-up" aria-label="3D bloom">
+                <canvas id="bloom"></canvas>
+            </div>
+        </div>
+    </section>
+
+    <div class="toolbar">
+        <div class="search">
+            <input class="input" id="searchInput" placeholder="Search flowers (e.g., Rose, Lotus, Marigold, Orchid)..." />
+            <button class="btn" id="searchBtn">Search</button>
+        </div>
+        <div class="tags" id="tagBar" aria-label="Quick filters">
+            <button class="tag" data-tag="fragrant">Fragrant</button>
+            <button class="tag" data-tag="tropical">Tropical</button>
+            <button class="tag" data-tag="medicinal">Medicinal</button>
+            <button class="tag" data-tag="ornamental">Ornamental</button>
+            <button class="tag" data-tag="sacred">Sacred</button>
+        </div>
+    </div>
+
+    <div class="infobar">
+        <div><span class="dot" aria-hidden="true"></span> Tip: Hover cards for a 3D tilt. Scroll to auto-load new blooms. Click “More info” for Wikipedia summaries.</div>
+        <div class="weather" id="weather">
+            <strong>Local weather:</strong> <span id="weatherText">Fetching...</span>
+        </div>
+    </div>
+
+    <main class="grid" id="grid" aria-live="polite" aria-busy="false"></main>
+    <div class="sentinel" id="sentinel">Loading more flowers...</div>
+
+    <footer class="footer">
+        Made with care and gradients • FloraSphere • Single-file demo
+    </footer>
+
+    <script>
+        // ===== CONFIG =====
+        const THEMES = ["midnight", "blossom", "meadow"];
+        let themeIndex = 0;
+
+        // A curated list (mix global & Indian favourites)
+        const FLOWERS = [
+            { name: "Rose", tags: ["fragrant", "ornamental"], locale: "global" },
+            { name: "Jasmine", tags: ["fragrant", "sacred"], locale: "india" },
+            { name: "Lotus", tags: ["sacred", "ornamental"], locale: "india" },
+            { name: "Marigold", tags: ["ornamental", "sacred"], locale: "india" },
+            { name: "Hibiscus", tags: ["ornamental", "medicinal"], locale: "india" },
+            { name: "Orchid", tags: ["tropical", "ornamental"], locale: "global" },
+            { name: "Tulip", tags: ["ornamental"], locale: "global" },
+            { name: "Sunflower", tags: ["ornamental", "medicinal"], locale: "global" },
+            { name: "Bougainvillea", tags: ["ornamental", "tropical"], locale: "india" },
+            { name: "Magnolia", tags: ["fragrant", "ornamental"], locale: "global" },
+            { name: "Plumeria", tags: ["fragrant", "tropical"], locale: "global" },
+            { name: "Chrysanthemum", tags: ["ornamental"], locale: "global" },
+            { name: "Peony", tags: ["ornamental", "fragrant"], locale: "global" },
+            { name: "Dahlia", tags: ["ornamental"], locale: "global" },
+            { name: "Lavender", tags: ["fragrant", "medicinal"], locale: "global" },
+            { name: "Camellia", tags: ["ornamental"], locale: "global" },
+            { name: "Poppy", tags: ["ornamental", "medicinal"], locale: "global" },
+            { name: "Bluebell", tags: ["ornamental"], locale: "global" },
+            { name: "Nerium oleander", tags: ["ornamental"], locale: "global" },
+            { name: "Ixora", tags: ["tropical", "ornamental"], locale: "india" },
+            { name: "Gladiolus", tags: ["ornamental"], locale: "global" },
+            { name: "Tuberose", tags: ["fragrant", "sacred"], locale: "india" },
+            { name: "Bouquet lily", tags: ["fragrant", "ornamental"], locale: "global" },
+            { name: "Morning glory", tags: ["ornamental"], locale: "global" },
+            { name: "Zinnia", tags: ["ornamental"], locale: "global" },
+            { name: "Balsam", tags: ["ornamental"], locale: "india" },
+            { name: "Oleander", tags: ["ornamental"], locale: "global" },
+            { name: "Gazania", tags: ["ornamental"], locale: "global" },
+            { name: "Cosmos", tags: ["ornamental"], locale: "global" },
+            { name: "Geranium", tags: ["ornamental"], locale: "global" },
+            { name: "Anthurium", tags: ["tropical", "ornamental"], locale: "global" },
+            { name: "Bird of paradise", tags: ["tropical", "ornamental"], locale: "global" },
+            { name: "Bouquet carnation", tags: ["ornamental", "fragrant"], locale: "global" },
+            { name: "Chinese hibiscus", tags: ["ornamental", "medicinal"], locale: "india" },
+            { name: "Rajnigandha", tags: ["fragrant", "sacred"], locale: "india" },
+            { name: "Mogra", tags: ["fragrant", "sacred"], locale: "india" },
+            { name: "Kadamba", tags: ["sacred", "ornamental"], locale: "india" },
+        ];
+
+        // ===== 3D BLOOM (Three.js) =====
+        ; (function initBloom() {
+            const canvas = document.getElementById("bloom");
+            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+            camera.position.set(0, 0.9, 3.2);
+
+            const controls = new THREE.OrbitControls(camera, canvas);
+            controls.enableZoom = false;
+            controls.enablePan = false;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.8;
+
+            const light = new THREE.HemisphereLight(0xffffff, 0x101010, 1.1);
+            scene.add(light);
+
+            const group = new THREE.Group();
+            scene.add(group);
+
+            // Petal-like torus knots layered for bloom effect
+            const palette = [
+                new THREE.Color("#ff5ead"),
+                new THREE.Color("#ff8fab"),
+                new THREE.Color("#ffc2d1"),
+                new THREE.Color("#9bf6ff"),
+                new THREE.Color("#6dd3ff")
+            ];
+            for (let i = 0; i < 6; i++) {
+                const geo = new THREE.TorusKnotGeometry(0.65 - i * 0.06, 0.16 - i * 0.02, 180, 32, 2, 3);
+                const mat = new THREE.MeshPhysicalMaterial({
+                    color: palette[i % palette.length],
+                    roughness: 0.35,
+                    transmission: 0.5,
+                    transparent: true,
+                    thickness: 1.2,
+                    metalness: 0.0,
+                    clearcoat: 0.6,
+                    clearcoatRoughness: 0.2
+                });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.rotation.set(i * 0.2, i * 0.18, i * 0.22);
+                group.add(mesh);
+            }
+
+            function resize() {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const size = Math.min(rect.width, rect.height);
+                renderer.setSize(rect.width, rect.height, false);
+                camera.aspect = rect.width / rect.height;
+                camera.updateProjectionMatrix();
+            }
+            window.addEventListener("resize", resize, { passive: true });
+            resize();
+
+            const clock = new THREE.Clock();
+            function animate() {
+                const t = clock.getElapsedTime();
+                group.rotation.y = Math.sin(t * 0.3) * 0.06;
+                group.rotation.x = Math.cos(t * 0.2) * 0.04;
+                renderer.render(scene, camera);
+                requestAnimationFrame(animate);
+            }
+            animate();
+        })();
+
+        // ===== THEME / DEPTH =====
+        const themeToggle = document.getElementById("themeToggle");
+        const depthToggle = document.getElementById("depthToggle");
+        const scrollToGridBtn = document.getElementById("scrollToGrid");
+        themeToggle.addEventListener("click", () => {
+            themeIndex = (themeIndex + 1) % THEMES.length;
+            document.body.setAttribute("data-theme", THEMES[themeIndex]);
+            gsap.fromTo(".logo", { scale: 0.92 }, { scale: 1, duration: 0.4, ease: "power2.out" });
+        });
+        let depthOn = true;
+        depthToggle.addEventListener("click", () => {
+            depthOn = !depthOn;
+            document.querySelectorAll(".hero-content, .card").forEach(el => {
+                el.style.transformStyle = depthOn ? "preserve-3d" : "flat";
+            });
+            gsap.to(".hero-content", { rotationX: depthOn ? 6 : 0, rotationY: depthOn ? -6 : 0, duration: 0.5, ease: "power2.out" });
+        });
+        scrollToGridBtn.addEventListener("click", () => {
+            document.getElementById("grid").scrollIntoView({ behavior: "smooth" });
+        });
+
+        // Intro reveals
+        gsap.utils.toArray(".reveal-up").forEach((el, i) => {
+            gsap.to(el, { opacity: 1, y: 0, delay: i * 0.08 + 0.25, duration: 0.6, ease: "power2.out" });
+        });
+
+        // ===== SEARCH / TAGS =====
+        const searchInput = document.getElementById("searchInput");
+        const searchBtn = document.getElementById("searchBtn");
+        const tagBar = document.getElementById("tagBar");
+        let activeTag = null;
+
+        tagBar.addEventListener("click", (e) => {
+            const t = e.target.closest(".tag");
+            if (!t) return;
+            const tag = t.dataset.tag;
+            if (activeTag === tag) {
+                activeTag = null;
+                t.classList.remove("active");
+            } else {
+                activeTag = tag;
+                document.querySelectorAll(".tag").forEach(b => b.classList.remove("active"));
+                t.classList.add("active");
+            }
+            resetAndLoad();
+        });
+
+        searchBtn.addEventListener("click", () => {
+            resetAndLoad();
+        });
+        searchInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") resetAndLoad();
+        });
+
+        // ===== GRID / INFINITE SCROLL =====
+        const grid = document.getElementById("grid");
+        const sentinel = document.getElementById("sentinel");
+        let page = 0;
+        const pageSize = 9;
+        let shuffled = [...FLOWERS];
+        function shuffleArray(arr) {
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+        document.getElementById("shuffle").addEventListener("click", () => {
+            shuffled = shuffleArray([...FLOWERS]);
+            resetAndLoad();
+        });
+
+        function filterFlowers() {
+            const q = searchInput.value.trim().toLowerCase();
+            let base = shuffled;
+            if (q) base = base.filter(f => f.name.toLowerCase().includes(q));
+            if (activeTag) base = base.filter(f => f.tags.includes(activeTag));
+            return base;
+        }
+
+        function resetAndLoad() {
+            page = 0;
+            grid.innerHTML = "";
+            loadNext();
+        }
+
+        async function loadNext() {
+            const list = filterFlowers();
+            const slice = list.slice(page * pageSize, page * pageSize + pageSize);
+            if (slice.length === 0) {
+                sentinel.textContent = "No more flowers. Try another search or tag!";
+                return;
+            }
+            grid.setAttribute("aria-busy", "true");
+            const cards = await Promise.all(slice.map(makeCard));
+            cards.forEach(card => grid.appendChild(card));
+            animateCardsIn(cards);
+            grid.setAttribute("aria-busy", "false");
+            page++;
+            sentinel.textContent = "Loading more flowers...";
+        }
+
+        function animateCardsIn(cards) {
+            gsap.from(cards, {
+                opacity: 0,
+                y: 20,
+                stagger: 0.06,
+                duration: 0.5,
+                ease: "power2.out"
+            });
+        }
+
+        const observer = new IntersectionObserver((entries) => {
+            for (const e of entries) {
+                if (e.isIntersecting) loadNext();
+            }
+        }, { rootMargin: "200px" });
+        observer.observe(sentinel);
+
+        // ===== APIs: Wikipedia (info), Unsplash Source (images), Open-Meteo (weather) =====
+        async function fetchWikiSummary(title) {
+            try {
+                const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+                const res = await fetch(url, { headers: { "Accept": "application/json" } });
+                if (!res.ok) throw new Error("Wiki error");
+                const data = await res.json();
+                // Prefer extract over description
+                const text = data.extract || data.description || "No summary available.";
+                const source = data.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
+                return { text, source };
+            } catch (e) {
+                return { text: "Summary unavailable. Try opening Wikipedia directly.", source: `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}` };
+            }
+        }
+
+        function unsplashImageUrl(query) {
+            // Source API: random image per query, no key (note: subject to Unsplash Source behavior)
+            const size = "800x600";
+            return `https://source.unsplash.com/${size}/?${encodeURIComponent(query + ",flower")}`;
+        }
+
+        async function makeCard(flower) {
+            const card = document.createElement("article");
+            card.className = "card";
+            card.setAttribute("tabindex", "0");
+            card.setAttribute("role", "article");
+
+            const media = document.createElement("div");
+            media.className = "card-media";
+            const img = document.createElement("img");
+            img.loading = "lazy";
+            img.alt = `${flower.name} photo`;
+            img.src = unsplashImageUrl(flower.name);
+            media.appendChild(img);
+            media.appendChild(Object.assign(document.createElement("div"), { className: "card-overlay" }));
+
+            const content = document.createElement("div");
+            content.className = "card-content";
+
+            const title = document.createElement("div");
+            title.className = "title";
+            title.textContent = flower.name;
+
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent = `${flower.locale === "india" ? "Popular in India" : "Global"} • ${flower.tags.join(" • ")}`;
+
+            const summary = document.createElement("div");
+            summary.className = "summary";
+            summary.textContent = "Fetching info...";
+
+            const actions = document.createElement("div");
+            actions.className = "actions";
+            const more = document.createElement("a");
+            more.className = "btn";
+            more.textContent = "More info";
+            more.target = "_blank";
+            more.rel = "noopener noreferrer";
+            more.href = `https://en.wikipedia.org/wiki/${encodeURIComponent(flower.name)}`;
+
+            const badge = document.createElement("span");
+            badge.className = "pill";
+            badge.textContent = "3D tilt";
+
+            actions.appendChild(more);
+            actions.appendChild(badge);
+
+            content.appendChild(title);
+            content.appendChild(meta);
+            content.appendChild(summary);
+            content.appendChild(actions);
+
+            card.appendChild(media);
+            card.appendChild(content);
+
+            // Tilt effect (pointer-based)
+            card.addEventListener("mousemove", (e) => {
+                const r = card.getBoundingClientRect();
+                const x = e.clientX - r.left, y = e.clientY - r.top;
+                const rotateY = ((x / r.width) - 0.5) * -6;
+                const rotateX = ((y / r.height) - 0.5) * 6;
+                card.style.transform = `translateY(-4px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
+            });
+            card.addEventListener("mouseleave", () => {
+                card.style.transform = "";
+            });
+
+            // Fetch Wikipedia summary
+            fetchWikiSummary(flower.name).then(({ text, source }) => {
+                summary.textContent = text;
+                more.href = source;
+            });
+
+            return card;
+        }
+
+        // ===== Weather (Open-Meteo) =====
+        async function fetchWeather(lat, lon) {
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+                const res = await fetch(url);
+                const data = await res.json();
+                const cw = data.current_weather;
+                if (!cw) throw new Error("No weather");
+                const temp = Math.round(cw.temperature);
+                const wind = Math.round(cw.windspeed);
+                // Simple descriptor
+                const desc = cw.weathercode;
+                const mood = (temp >= 24 && temp <= 34) ? "Great bloom temps" : (temp < 24 ? "Cool & crisp" : "Warm & vivid");
+                document.getElementById("weatherText").textContent =
+                    `${temp}°C • Wind ${wind} km/h • ${mood}`;
+            } catch (e) {
+                document.getElementById("weatherText").textContent = "Weather unavailable.";
+            }
+        }
+        if ("geolocation" in navigator) {
+            navigator.geolocation.getCurrentPosition(pos => {
+                const { latitude, longitude } = pos.coords;
+                fetchWeather(latitude, longitude);
+            }, () => {
+                // Default to Bhubaneswar, Odisha (approx)
+                fetchWeather(20.2961, 85.8245);
+            }, { timeout: 6000 });
+        } else {
+            fetchWeather(20.2961, 85.8245);
+        }
+
+        // ===== Kickoff =====
+        resetAndLoad();
+
+        // Smooth parallax on hero content for a subtle 3D feel
+        (function heroParallax() {
+            const hero = document.getElementById("hero");
+            const content = document.querySelector(".hero-content");
+            let raf = null;
+            hero.addEventListener("mousemove", (e) => {
+                if (raf) return;
+                raf = requestAnimationFrame(() => {
+                    raf = null;
+                    const rect = hero.getBoundingClientRect();
+                    const x = (e.clientX - rect.left) / rect.width - 0.5;
+                    const y = (e.clientY - rect.top) / rect.height - 0.5;
+                    gsap.to(content, { rotationY: x * -6, rotationX: y * 6, transformPerspective: 800, duration: 0.6, ease: "power2.out" });
+                });
+            });
+            hero.addEventListener("mouseleave", () => {
+                gsap.to(content, { rotationY: 0, rotationX: 0, duration: 0.6, ease: "power2.out" });
+            });
+        })();
+
+        // Focus accessibility: reset tilt on keyboard navigation
+        grid.addEventListener("focusin", (e) => {
+            const card = e.target.closest(".card");
+            if (card) card.style.transform = "";
+        });
+    </script>
+</body>
+</html>
